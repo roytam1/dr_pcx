@@ -120,19 +120,14 @@ static size_t drpcx__on_read_stdio(void* pUserData, void* bufferOut, size_t byte
 
 drpcx_uint8* drpcx_load_file(const char* filename, drpcx_bool32 flipped, int* x, int* y, int* internalComponents, int desiredComponents)
 {
+    drpcx_uint8* pImageData;
     FILE* pFile;
-#ifdef _MSC_VER
-    if (fopen_s(&pFile, filename, "rb") != 0) {
-        return NULL;
-    }
-#else
     pFile = fopen(filename, "rb");
     if (pFile == NULL) {
         return NULL;
     }
-#endif
 
-    drpcx_uint8* pImageData = drpcx_load(drpcx__on_read_stdio, pFile, flipped, x, y, internalComponents, desiredComponents);
+    pImageData = drpcx_load(drpcx__on_read_stdio, pFile, flipped, x, y, internalComponents, desiredComponents);
 
     fclose(pFile);
     return pImageData;
@@ -150,11 +145,12 @@ typedef struct
 
 static size_t drpcx__on_read_memory(void* pUserData, void* bufferOut, size_t bytesToRead)
 {
+    size_t bytesRemaining;
     drpcx_memory* memory = (drpcx_memory*)pUserData;
     assert(memory != NULL);
     assert(memory->dataSize >= memory->currentReadPos);
 
-    size_t bytesRemaining = memory->dataSize - memory->currentReadPos;
+    bytesRemaining = memory->dataSize - memory->currentReadPos;
     if (bytesToRead > bytesRemaining) {
         bytesToRead = bytesRemaining;
     }
@@ -258,20 +254,23 @@ drpcx_bool32 drpcx__decode_1bit(drpcx* pPCX)
 {
     drpcx_uint8 rleCount = 0;
     drpcx_uint8 rleValue = 0;
+    drpcx_uint32 c, x, y;
+    drpcx_uint8* pRow;
+    int bit;
 
     switch (pPCX->header.bitPlanes)
     {
         case 1:
         {
-            for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-                drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+            for (y = 0; y < pPCX->height; ++y) {
+                pRow = drpcx__row_ptr(pPCX, y);
+                for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                     if (rleCount == 0) {
                         rleCount = drpcx__rle(pPCX, &rleValue);
                     }
                     rleCount -= 1;
 
-                    for (int bit = 0; (bit < 8) && ((x*8 + bit) < pPCX->width); ++bit) {
+                    for (bit = 0; (bit < 8) && ((x*8 + bit) < pPCX->width); ++bit) {
                         drpcx_uint8 mask = (1 << (7 - bit));
                         drpcx_uint8 paletteIndex = (rleValue & mask) >> (7 - bit);
 
@@ -291,16 +290,16 @@ drpcx_bool32 drpcx__decode_1bit(drpcx* pPCX)
         case 3:
         case 4:
         {
-            for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-                for (drpcx_uint32 c = 0; c < pPCX->header.bitPlanes; ++c) {
-                    drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                    for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+            for (y = 0; y < pPCX->height; ++y) {
+                for (c = 0; c < pPCX->header.bitPlanes; ++c) {
+                    pRow = drpcx__row_ptr(pPCX, y);
+                    for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                         if (rleCount == 0) {
                             rleCount = drpcx__rle(pPCX, &rleValue);
                         }
                         rleCount -= 1;
 
-                        for (int bit = 0; (bit < 8) && ((x*8 + bit) < pPCX->width); ++bit) {
+                        for (bit = 0; (bit < 8) && ((x*8 + bit) < pPCX->width); ++bit) {
                             drpcx_uint8 mask = (1 << (7 - bit));
                             drpcx_uint8 paletteIndex = (rleValue & mask) >> (7 - bit);
 
@@ -311,10 +310,10 @@ drpcx_bool32 drpcx__decode_1bit(drpcx* pPCX)
                 }
 
 
-                drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                for (drpcx_uint32 x = 0; x < pPCX->width; ++x) {
+                pRow = drpcx__row_ptr(pPCX, y);
+                for (x = 0; x < pPCX->width; ++x) {
                     drpcx_uint8 paletteIndex = pRow[0];
-                    for (drpcx_uint32 c = 0; c < pPCX->components; ++c) {
+                    for (c = 0; c < pPCX->components; ++c) {
                         pRow[c] = pPCX->header.palette16[paletteIndex*3 + c];
                     }
                     
@@ -333,12 +332,16 @@ drpcx_bool32 drpcx__decode_2bit(drpcx* pPCX)
 {
     drpcx_uint8 rleCount = 0;
     drpcx_uint8 rleValue = 0;
+    drpcx_uint32 x, y;
+    drpcx_uint8* pRow;
+    int bit;
 
     switch (pPCX->header.bitPlanes)
     {
         case 1:
         {
             drpcx_uint8 paletteCGA[48];
+            drpcx_uint8 cgaBGColor, i, p, c;
             paletteCGA[ 0] = 0x00; paletteCGA[ 1] = 0x00; paletteCGA[ 2] = 0x00;    // #000000
             paletteCGA[ 3] = 0x00; paletteCGA[ 4] = 0x00; paletteCGA[ 5] = 0xAA;    // #0000AA
             paletteCGA[ 6] = 0x00; paletteCGA[ 7] = 0xAA; paletteCGA[ 8] = 0x00;    // #00AA00
@@ -356,20 +359,20 @@ drpcx_bool32 drpcx__decode_2bit(drpcx* pPCX)
             paletteCGA[42] = 0xFF; paletteCGA[43] = 0xFF; paletteCGA[44] = 0x55;    // #FFFF55
             paletteCGA[45] = 0xFF; paletteCGA[46] = 0xFF; paletteCGA[47] = 0xFF;    // #FFFFFF
 
-            drpcx_uint8 cgaBGColor   = pPCX->header.palette16[0] >> 4;
-            drpcx_uint8 i = (pPCX->header.palette16[3] & 0x20) >> 5;
-            drpcx_uint8 p = (pPCX->header.palette16[3] & 0x40) >> 6;
-            //drpcx_uint8 c = (pPCX->header.palette16[3] & 0x80) >> 7;    // Color or monochrome. How is monochrome handled?
+            cgaBGColor   = pPCX->header.palette16[0] >> 4;
+            i = (pPCX->header.palette16[3] & 0x20) >> 5;
+            p = (pPCX->header.palette16[3] & 0x40) >> 6;
+            //c = (pPCX->header.palette16[3] & 0x80) >> 7;    // Color or monochrome. How is monochrome handled?
 
-            for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
+            for (y = 0; y < pPCX->height; ++y) {
                 drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+                for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                     if (rleCount == 0) {
                         rleCount = drpcx__rle(pPCX, &rleValue);
                     }
                     rleCount -= 1;
 
-                    for (int bit = 0; bit < 4; ++bit) {
+                    for (bit = 0; bit < 4; ++bit) {
                         if (x*4 + bit < pPCX->width) {
                             drpcx_uint8 mask = (3 << ((3 - bit) * 2));
                             drpcx_uint8 paletteIndex = (rleValue & mask) >> ((3 - bit) * 2);
@@ -405,19 +408,21 @@ drpcx_bool32 drpcx__decode_2bit(drpcx* pPCX)
 
         case 4:
         {
+            drpcx_uint32 c;
+            int bitpair;
             // NOTE: This is completely untested. If anybody knows where I can get a test file please let me know or send it through to me!
             // TODO: Test Me.
 
-            for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-                for (drpcx_uint32 c = 0; c < pPCX->header.bitPlanes; ++c) {
+            for (y = 0; y < pPCX->height; ++y) {
+                for (c = 0; c < pPCX->header.bitPlanes; ++c) {
                     drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                    for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+                    for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                         if (rleCount == 0) {
                             rleCount = drpcx__rle(pPCX, &rleValue);
                         }
                         rleCount -= 1;
 
-                        for (int bitpair = 0; (bitpair < 4) && ((x*4 + bitpair) < pPCX->width); ++bitpair) {
+                        for (bitpair = 0; (bitpair < 4) && ((x*4 + bitpair) < pPCX->width); ++bitpair) {
                             drpcx_uint8 mask = (4 << (3 - bitpair));
                             drpcx_uint8 paletteIndex = (rleValue & mask) >> (3 - bitpair);
 
@@ -428,10 +433,10 @@ drpcx_bool32 drpcx__decode_2bit(drpcx* pPCX)
                 }
 
 
-                drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                for (drpcx_uint32 x = 0; x < pPCX->width; ++x) {
+                pRow = drpcx__row_ptr(pPCX, y);
+                for (x = 0; x < pPCX->width; ++x) {
                     drpcx_uint8 paletteIndex = pRow[0];
-                    for (drpcx_uint32 c = 0; c < pPCX->header.bitPlanes; ++c) {
+                    for (c = 0; c < pPCX->header.bitPlanes; ++c) {
                         pRow[c] = pPCX->header.palette16[paletteIndex*3 + c];
                     }
                     
@@ -448,6 +453,12 @@ drpcx_bool32 drpcx__decode_2bit(drpcx* pPCX)
 
 drpcx_bool32 drpcx__decode_4bit(drpcx* pPCX)
 {
+    drpcx_uint8 rleCount = 0;
+    drpcx_uint8 rleValue = 0;
+    drpcx_uint32 x, y, c;
+    drpcx_uint8* pRow;
+    int nibble;
+
     // NOTE: This is completely untested. If anybody knows where I can get a test file please let me know or send it through to me!
     // TODO: Test Me.
 
@@ -455,19 +466,16 @@ drpcx_bool32 drpcx__decode_4bit(drpcx* pPCX)
         return DRPCX_FALSE;
     }
 
-    drpcx_uint8 rleCount = 0;
-    drpcx_uint8 rleValue = 0;
-
-    for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-        for (drpcx_uint32 c = 0; c < pPCX->header.bitPlanes; ++c) {
-            drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-            for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+    for (y = 0; y < pPCX->height; ++y) {
+        for (c = 0; c < pPCX->header.bitPlanes; ++c) {
+            pRow = drpcx__row_ptr(pPCX, y);
+            for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                 if (rleCount == 0) {
                     rleCount = drpcx__rle(pPCX, &rleValue);
                 }
                 rleCount -= 1;
 
-                for (int nibble = 0; (nibble < 2) && ((x*2 + nibble) < pPCX->width); ++nibble)
+                for (nibble = 0; (nibble < 2) && ((x*2 + nibble) < pPCX->width); ++nibble)
                 {
                     drpcx_uint8 mask = (4 << (1 - nibble));
                     drpcx_uint8 paletteIndex = (rleValue & mask) >> (1 - nibble);
@@ -479,10 +487,10 @@ drpcx_bool32 drpcx__decode_4bit(drpcx* pPCX)
         }
 
 
-        drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-        for (drpcx_uint32 x = 0; x < pPCX->width; ++x) {
+        pRow = drpcx__row_ptr(pPCX, y);
+        for (x = 0; x < pPCX->width; ++x) {
             drpcx_uint8 paletteIndex = pRow[0];
-            for (drpcx_uint32 c = 0; c < pPCX->components; ++c) {
+            for (c = 0; c < pPCX->components; ++c) {
                 pRow[c] = pPCX->header.palette16[paletteIndex*3 + c];
             }
                     
@@ -498,14 +506,17 @@ drpcx_bool32 drpcx__decode_8bit(drpcx* pPCX)
     drpcx_uint8 rleCount = 0;
     drpcx_uint8 rleValue = 0;
     drpcx_uint32 stride = pPCX->width * pPCX->components;
+    drpcx_uint32 x, y, c;
+    drpcx_uint8* pRow;
+    drpcx_uint8 paletteMarker;
 
     switch (pPCX->header.bitPlanes)
     {
         case 1:
         {
-            for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-                drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+            for (y = 0; y < pPCX->height; ++y) {
+                pRow = drpcx__row_ptr(pPCX, y);
+                for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                     if (rleCount == 0) {
                         rleCount = drpcx__rle(pPCX, &rleValue);
                     }
@@ -522,7 +533,7 @@ drpcx_bool32 drpcx__decode_8bit(drpcx* pPCX)
 
             // At this point we can know if we are dealing with a palette or a grayscale image by checking the next byte. If it's equal to 0x0C, we
             // need to do a simple palette lookup.
-            drpcx_uint8 paletteMarker = drpcx__read_byte(pPCX);
+            paletteMarker = drpcx__read_byte(pPCX);
             if (paletteMarker == 0x0C) {
                 // A palette is present - we need to do a second pass.
                 drpcx_uint8 palette256[768];
@@ -530,9 +541,9 @@ drpcx_bool32 drpcx__decode_8bit(drpcx* pPCX)
                     return DRPCX_FALSE;
                 }
 
-                for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-                    drpcx_uint8* pRow = pPCX->pImageData + (y * stride);
-                    for (drpcx_uint32 x = 0; x < pPCX->width; ++x) {
+                for (y = 0; y < pPCX->height; ++y) {
+                    pRow = pPCX->pImageData + (y * stride);
+                    for (x = 0; x < pPCX->width; ++x) {
                         drpcx_uint8 index = pRow[0];
                         pRow[0] = palette256[index*3 + 0];
                         pRow[1] = palette256[index*3 + 1];
@@ -548,10 +559,10 @@ drpcx_bool32 drpcx__decode_8bit(drpcx* pPCX)
         case 3:
         case 4:
         {
-            for (drpcx_uint32 y = 0; y < pPCX->height; ++y) {
-                for (drpcx_uint32 c = 0; c < pPCX->components; ++c) {
-                    drpcx_uint8* pRow = drpcx__row_ptr(pPCX, y);
-                    for (drpcx_uint32 x = 0; x < pPCX->header.bytesPerLine; ++x) {
+            for (y = 0; y < pPCX->height; ++y) {
+                for (c = 0; c < pPCX->components; ++c) {
+                    pRow = drpcx__row_ptr(pPCX, y);
+                    for (x = 0; x < pPCX->header.bytesPerLine; ++x) {
                         if (rleCount == 0) {
                             rleCount = drpcx__rle(pPCX, &rleValue);
                         }
@@ -574,10 +585,15 @@ drpcx_bool32 drpcx__decode_8bit(drpcx* pPCX)
 
 drpcx_uint8* drpcx_load(drpcx_read_proc onRead, void* pUserData, drpcx_bool32 flipped, int* x, int* y, int* internalComponents, int desiredComponents)
 {
+    drpcx pcx;
+    size_t dataSize;
+    drpcx_bool32 result;
+    drpcx_uint32 i;
+    int c;
+
     if (onRead == NULL) return NULL;
     if (desiredComponents > 4) return NULL;
 
-    drpcx pcx;
     pcx.onRead    = onRead;
     pcx.pUserData = pUserData;
     pcx.flipped   = flipped;
@@ -613,13 +629,13 @@ drpcx_uint8* drpcx_load(drpcx_read_proc onRead, void* pUserData, drpcx_bool32 fl
     pcx.height = pcx.header.bottom - pcx.header.top + 1;
     pcx.components = (pcx.header.bpp == 8 && pcx.header.bitPlanes == 4) ? 4 : 3;
 
-    size_t dataSize = pcx.width * pcx.height * pcx.components;
+    dataSize = pcx.width * pcx.height * pcx.components;
     pcx.pImageData = (drpcx_uint8*)calloc(1, dataSize);   // <-- Clearing to zero is important! Required for proper decoding.
     if (pcx.pImageData == NULL) {
         return NULL;    // Failed to allocate memory.
     }
 
-    drpcx_bool32 result = DRPCX_FALSE;
+    result = DRPCX_FALSE;
     switch (pcx.header.bpp)
     {
         case 1:
@@ -652,18 +668,18 @@ drpcx_uint8* drpcx_load(drpcx_read_proc onRead, void* pUserData, drpcx_bool32 fl
     // a second pass.
     if (desiredComponents == 0) desiredComponents = pcx.components;
     if (desiredComponents != (int)pcx.components) {
-        drpcx_uint8* pNewImageData = (drpcx_uint8*)malloc(pcx.width * pcx.height * desiredComponents);
+        drpcx_uint8 *pSrcData, *pDstData, *pNewImageData = (drpcx_uint8*)malloc(pcx.width * pcx.height * desiredComponents);
         if (pNewImageData == NULL) {
             free(pcx.pImageData);
             return NULL;
         }
 
-        drpcx_uint8* pSrcData = pcx.pImageData;
-        drpcx_uint8* pDstData = pNewImageData;
+        pSrcData = pcx.pImageData;
+        pDstData = pNewImageData;
         if (desiredComponents < (int)pcx.components) {
             // We're reducing the number of components. Just drop the excess.
-            for (drpcx_uint32 i = 0; i < pcx.width*pcx.height; ++i) {
-                for (int c = 0; c < desiredComponents; ++c) {
+            for (i = 0; i < pcx.width*pcx.height; ++i) {
+                for (c = 0; c < desiredComponents; ++c) {
                     pDstData[c] = pSrcData[c];
                 } 
 
@@ -673,8 +689,8 @@ drpcx_uint8* drpcx_load(drpcx_read_proc onRead, void* pUserData, drpcx_bool32 fl
         } else {
             // We're increasing the number of components. Always ensure the alpha channel is set to 0xFF.
             if (pcx.components == 1) {
-                for (drpcx_uint32 i = 0; i < pcx.width*pcx.height; ++i) {
-                    for (int c = 0; c < desiredComponents; ++c) {
+                for (i = 0; i < pcx.width*pcx.height; ++i) {
+                    for (c = 0; c < desiredComponents; ++c) {
                         pDstData[c] = pSrcData[0];
                     }
 
@@ -682,7 +698,7 @@ drpcx_uint8* drpcx_load(drpcx_read_proc onRead, void* pUserData, drpcx_bool32 fl
                     pDstData += desiredComponents;
                 }
             } else if (pcx.components == 2) {
-                for (drpcx_uint32 i = 0; i < pcx.width*pcx.height; ++i) {
+                for (i = 0; i < pcx.width*pcx.height; ++i) {
                     pDstData[0] = pSrcData[0];
                     pDstData[1] = pSrcData[1];
                     pDstData[2] = 0x00;
@@ -694,7 +710,7 @@ drpcx_uint8* drpcx_load(drpcx_read_proc onRead, void* pUserData, drpcx_bool32 fl
             } else {
                 assert(pcx.components == 3);
                 assert(desiredComponents == 4);
-                for (drpcx_uint32 i = 0; i < pcx.width*pcx.height; ++i) {
+                for (i = 0; i < pcx.width*pcx.height; ++i) {
                     pDstData[0] = pSrcData[0];
                     pDstData[1] = pSrcData[1];
                     pDstData[2] = pSrcData[2];
